@@ -1,0 +1,52 @@
+name: CI - Build & Run Docker
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create .env from secrets
+        run: |
+          echo "APP_MESSAGE=${{ secrets.APP_MESSAGE }}" >> .env
+          echo "APP_HEALTH=${{ secrets.APP_HEALTH }}" >> .env
+
+      - name: Debug - show created .env (only for marking/debugging)
+        run: |
+          echo "---- .env contents (debug) ----"
+          cat .env
+
+      - name: Build Docker image
+        run: docker build -t flask-app:ci .
+
+      - name: Run container (in background)
+        run: |
+          docker run -d --env-file .env -p 5000:5000 --name flasktest flask-app:ci
+
+      - name: Wait for app to start
+        run: |
+          # Simple wait loop and status check
+          for i in {1..10}; do
+            sleep 1
+            curl -sSf http://localhost:5000/ && break || echo "waiting..."
+          done
+
+      - name: Smoke test - home route
+        run: |
+          echo "Home route output:"
+          curl -v http://localhost:5000/
+
+      - name: Smoke test - health route
+        run: |
+          echo "Health route output:"
+          curl -v http://localhost:5000/health
+
+      - name: Cleanup
+        if: always()
+        run: |
+          docker rm -f flasktest || true
